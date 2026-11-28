@@ -18,9 +18,23 @@ namespace AoeUnitTool
             "1 - Hung hăng (nhiều nhóm hơn, ít rút lui)",
             "2 - Điên cuồng (gần như mọi quân đi đánh)",
             "3 - Tử chiến (toàn quân xông lên, không rút, đánh đến chết)",
+            "4 - Săn tìm đối thủ (trinh sát và đánh theo đợt)",
         };
 
         const string Marker = "//AoeUnitTool AI level ";
+        static readonly Regex Setting = new Regex(@"^(\s*)(\d+)(\s+)(-?\d+)(.*)$");
+        static readonly Regex Variant = new Regex(@"^\s*VC\s", RegexOptions.IgnoreCase);
+
+        // Land scouting and attack waves. Leave naval and economic settings to the personality.
+        static readonly Dictionary<int, int> Hunt = new Dictionary<int, int>
+        {
+            { 42, 1 }, { 43, 1 }, { 44, 2 },       // one scout group, one or two units
+            { 36, 3 }, { 16, 4 }, { 26, 12 },      // up to three attack groups of 4..12
+            { 46, 20 }, { 48, 5 }, { 47, 2 },      // attack interval, response interval, coordination
+            { 19, 99 }, { 20, 100 }, { 49, 0 },    // react to sightings and continue after a kill
+            { 38, 1 }, { 25, 1 }, { 28, 3 },       // small home guard
+            { 41, 2 }, { 76, 4 }                   // gathering distance and idle limit
+        };
 
         // strategic number -> value for levels 1..3
         static readonly Dictionary<int, int[]> Presets = new Dictionary<int, int[]>
@@ -61,7 +75,8 @@ namespace AoeUnitTool
             {
                 var m = File.ReadLines(f).FirstOrDefault(l => l.StartsWith(Marker));
                 int v;
-                return m != null && int.TryParse(m.Substring(Marker.Length).Trim(), out v) ? v : 0;
+                if (m == null) return 0;
+                return int.TryParse(m.Substring(Marker.Length).Trim(), out v) && v >= 0 && v < Levels.Length ? v : -1;
             }).Distinct().ToList();
             return lv.Count == 1 ? lv[0] : lv.Count == 0 ? 0 : -1;
         }
@@ -69,6 +84,7 @@ namespace AoeUnitTool
         /// <summary>Applies a level to every .per (0 = restore originals). Returns the number of files written.</summary>
         public static int Apply(string gameDir, int level)
         {
+            if (level < 0 || level >= Levels.Length) throw new ArgumentOutOfRangeException("level");
             var files = Files(gameDir);
             if (files.Length == 0) throw new Exception("Không thấy file *.per trong " + Dir(gameDir));
             string bdir = BackupDir(gameDir);
@@ -77,43 +93,54 @@ namespace AoeUnitTool
             {
                 string b = Path.Combine(bdir, Path.GetFileName(f));
                 bool touched = File.ReadLines(f).Any(l => l.StartsWith(Marker));
+                if (!File.Exists(b) && touched) throw new IOException("Thiếu bản gốc: " + b);
                 if (!File.Exists(b) && !touched) File.Copy(f, b);          // keep the very first original
             }
             int n = 0;
             foreach (var f in files)
             {
                 string b = Path.Combine(bdir, Path.GetFileName(f));
-                if (!File.Exists(b)) continue;                               // no original known: never guess
+                if (level == 0)
+                {
+                    File.Copy(b, f, true);
+                    n++;
+                    continue;
+                }
                 var lines = File.ReadAllLines(b).ToList();
-                var re = new Regex(@"^(\s*)(\d+)(\s+)(-?\d+)(.*)$");
-                if (level > 0 && !lines.Any(l => re.IsMatch(l)))
+                if (!lines.Any(l => Setting.IsMatch(l)))
                 {
                     // Default.per is empty ("set out of the code"): start from a complete personality instead
                     string full = Directory.GetFiles(bdir, "*.per").FirstOrDefault(x => Path.GetFileName(x).Equals("Super aggressive.per", StringComparison.OrdinalIgnoreCase))
-                               ?? Directory.GetFiles(bdir, "*.per").FirstOrDefault(x => File.ReadLines(x).Any(l => re.IsMatch(l)));
+                               ?? Directory.GetFiles(bdir, "*.per").FirstOrDefault(x => File.ReadLines(x).Any(l => Setting.IsMatch(l)));
                     if (full != null) lines = File.ReadAllLines(full).ToList();
                 }
-                if (level > 0)
-                {
-                    var seen = new HashSet<int>();
-                    for (int i = 0; i < lines.Count; i++)
-                    {
-                        var m = re.Match(lines[i]);
-                        int id;
-                        if (!m.Success || !int.TryParse(m.Groups[2].Value, out id) || !Presets.ContainsKey(id)) continue;
-                        lines[i] = m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + Presets[id][level - 1].ToString().PadRight(m.Groups[4].Value.Length) + m.Groups[5].Value;
-                        seen.Add(id);
-                    }
-                    int end = lines.FindLastIndex(l => l.Trim().Equals("END", StringComparison.OrdinalIgnoreCase));
-                    if (end < 0) end = lines.Count;
-                    foreach (var kv in Presets.Where(kv => !seen.Contains(kv.Key)))
-                        lines.Insert(end++, kv.Key.ToString().PadRight(6) + kv.Value[level - 1].ToString().PadRight(6) + "//added by AoeUnitTool");
-                    lines.Insert(0, Marker + level);
-                }
+                SetLevel(lines, level);
                 File.WriteAllLines(f, lines);
                 n++;
             }
             return n;
+        }
+
+        public static void SetLevel(List<string> lines, int level)
+        {
+            lines.RemoveAll(l => l.StartsWith(Marker));
+            var settings = level == 4 ? Hunt : Presets.ToDictionary(kv => kv.Key, kv => kv.Value[level - 1]);
+            // VC sections override individual default settings. Put missing keys in
+            // the default section and update any explicit VC overrides in place.
+            int end = lines.FindIndex(l => Variant.IsMatch(l) || l.Trim().Equals("END", StringComparison.OrdinalIgnoreCase));
+            if (end < 0) end = lines.Count;
+            var seen = new HashSet<int>();
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var m = Setting.Match(lines[i]);
+                int id, value;
+                if (!m.Success || !int.TryParse(m.Groups[2].Value, out id) || !settings.TryGetValue(id, out value)) continue;
+                lines[i] = m.Groups[1].Value + m.Groups[2].Value + m.Groups[3].Value + value.ToString().PadRight(m.Groups[4].Value.Length) + m.Groups[5].Value;
+                if (i < end) seen.Add(id);
+            }
+            foreach (var kv in settings.Where(kv => !seen.Contains(kv.Key)))
+                lines.Insert(end++, kv.Key.ToString().PadRight(6) + kv.Value.ToString().PadRight(6) + "//added by AoeUnitTool");
+            lines.Insert(0, Marker + level);
         }
     }
 }

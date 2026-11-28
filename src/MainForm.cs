@@ -834,7 +834,7 @@ namespace AoeUnitTool
         void BuildAiTab(TabPage tp)
         {
             var s = new Stack(tp, 700);
-            s.Add(Header("Mức độ hiếu chiến của máy (áp dụng cho mọi ván, mọi máy)"), 22);
+            s.Add(Header("Mức độ hiếu chiến của máy dùng tính cách trong data2"), 22);
             var cb = s.Row("Cấp độ:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, 24, 80);
             cb.Items.AddRange(AiPersonality.Levels);
             var lbl = s.Add(new Label { ForeColor = Color.DarkBlue }, 22);
@@ -855,6 +855,31 @@ namespace AoeUnitTool
                 }
                 catch (Exception ex) { MessageBox.Show(this, "Lỗi: " + ex.Message, "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             };
+            var player = s.Row("Phe trong scenario:", new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList }, 24, 145);
+            player.Items.AddRange(PlayerNames);
+            player.SelectedIndex = 1;
+            var copy = s.Add(new Button { Text = "Chọn scenario và tạo bản sao với AI của phe này…" }, 30);
+            cb.SelectedIndexChanged += delegate { copy.Enabled = cb.SelectedIndex > 0; };
+            copy.Click += delegate
+            {
+                try
+                {
+                    using (var open = new OpenFileDialog { Filter = "Scenario|*.scx;*.scn", InitialDirectory = Path.Combine(gameDir, "scenario") })
+                    {
+                        if (open.ShowDialog(this) != DialogResult.OK) return;
+                        string ext = Path.GetExtension(open.FileName);
+                        using (var save = new SaveFileDialog { Filter = "Scenario|*" + ext, InitialDirectory = Path.GetDirectoryName(open.FileName),
+                            FileName = Path.GetFileNameWithoutExtension(open.FileName) + "_AI" + cb.SelectedIndex + "_P" + (player.SelectedIndex + 1) + ext })
+                        {
+                            if (save.ShowDialog(this) != DialogResult.OK) return;
+                            if (File.Exists(save.FileName)) throw new IOException("Hãy chọn tên mới để tạo bản sao scenario.");
+                            ScenarioPersonality.SaveCopy(open.FileName, save.FileName, player.SelectedIndex, cb.SelectedIndex);
+                            stMain.Text = "Đã tạo " + save.FileName + " với AI mới cho " + player.Text + ".";
+                        }
+                    }
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "Tạo bản sao scenario"); }
+            };
             s.Add(new Label
             {
                 ForeColor = Color.DimGray,
@@ -862,10 +887,10 @@ namespace AoeUnitTool
                        "Cấp 1: 6 nhóm tấn công × tối đa 20 quân, ít rút lui.\n" +
                        "Cấp 2: 12 nhóm × 50 quân, không giữ quân phòng thủ, tấn công liên tục (5 giây/đợt).\n" +
                        "Cấp 3: 25 nhóm × 100 quân, không rút lui, không nghỉ giữa các đợt, quân rảnh bị điều đi đánh ngay, phản ứng với địch trong 200 ô.\n" +
-                       "(Gốc của game: chỉ 2-4 nhóm × 7 quân -> phần lớn quân đứng rảnh.)\n\n" +
+                       "Cấp 4: dành 1 nhóm 1–2 quân đi thăm dò trên bộ; lập tối đa 3 nhóm tấn công, mỗi nhóm 4–12 quân. Giữ 1 nhóm nhỏ phòng thủ. Máy cần đủ quân và đường tới địch.\n\n" +
                        "Lưu ý:\n" +
                        "- Có hiệu lực khi bắt đầu ván MỚI (thoát ra vào lại scenario).\n" +
-                       "- Áp dụng cho người chơi máy dùng tính cách mặc định / có sẵn của game.\n" +
+                       "- Scenario có thể dùng tính cách nhúng riêng; sửa data2 không cập nhật bản nhúng.\n" +
                        "- AI của AoE không có lệnh \"ưu tiên phá Wonder\": máy tự chọn mục tiêu. Cấp cao làm máy đánh liên tục\n" +
                        "  với gần hết quân nên Wonder sẽ bị tấn công nhiều hơn, nhưng không bảo đảm máy nhắm thẳng vào Wonder.\n" +
                        "- Cấp cao + rất nhiều quân = máy phải tính nhiều hơn, game có thể chậm hơn."

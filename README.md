@@ -32,6 +32,10 @@ Scenarios containing custom units require the matching `empires.dat`. Save the u
 | **3. Tính cách máy (AI)** | Applies an aggression preset to the built-in AI personality files in `data2\*.per`. Start a new game to see the change. | Apply level 0 to restore the originals from `data2\per_goc\`. |
 | **4. Số quân chọn cùng lúc** | Changes the selection limit from the default of 25 to a value from 1 to 127. Close the game before applying. This feature requires a recognized Rise of Rome 1.0a `Empiresx.exe`. | Click **Khôi phục** to restore the copy saved as `Empiresx.exe.goc`. |
 
+In tab 3, **4 - Săn tìm đối thủ** gives land units three roles: a group of 1–2 scouts, up to three attack groups of 4–12, and a small home guard. Scouts can discover enemies before the first attack. The timing and target depend on available troops, terrain, diplomacy, and the game AI.
+
+For a scenario with an embedded personality, select the preset and the enemy player, then click **Chọn scenario và tạo bản sao với AI của phe này…**. Choose the source map and a new filename, then start a fresh game with that copy. This action edits only the selected player's existing personality in supported classic scenarios; it works independently of the global **Áp dụng** button.
+
 ## Technology and how it works
 
 AoE Unit Tool is a C# desktop application built on .NET Framework. Windows Forms provides the four editor tabs, and `System.Drawing` renders the terrain, units, and placement previews. The tool edits local game files. A scenario records **where each unit is placed and who owns it**. The shared `empires.dat` file defines **what each unit type can do**. Moving a swordsman in one scenario affects that map alone. Changing the swordsman's hit points in the unit database affects every game that loads that database.
